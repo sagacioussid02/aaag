@@ -20,7 +20,34 @@ For detailed setup instructions for each service, see the service-specific READM
 - **[api/README.md](api/README.md)** — Go API setup
 - **[ai-service/README.md](ai-service/README.md)** — Python AI service setup
 
-### Quick Overview
+## Local Development
+
+### Using Docker Compose (Recommended)
+
+The fastest way to run the entire stack locally is with `docker-compose`:
+
+```bash
+# 1. Set up environment variables
+cp .env.example .env              # root-level secrets
+cp ai-service/.env.example ai-service/.env  # add ANTHROPIC_API_KEY
+cp api/.env.example api/.env      # add payment/database credentials
+cp platform/.env.example platform/.env  # add Supabase URL and anon key
+
+# 2. Start all services
+docker-compose up
+
+# 3. Access the stack
+# Platform (Next.js):    http://localhost:3000
+# Go API:                http://localhost:8080
+# AI Service (FastAPI):  http://localhost:8000
+# Supabase (PostgreSQL): localhost:5432
+```
+
+For first-time setup or troubleshooting, see [Local Development Detailed Setup](#local-development-detailed-setup) below.
+
+### Manual Setup (Alternative)
+
+If you prefer to run services individually:
 
 ```bash
 # 1. AI Service (Python)
@@ -45,113 +72,148 @@ npm run dev
 # Run supabase/migrations/001_init.sql in the SQL editor
 ```
 
-## Local Development
+### Local Development Detailed Setup
 
-### Using Docker Compose (Recommended)
+#### Prerequisites
 
-The fastest way to run the entire stack locally (platform, api, ai-service, and Supabase) is with docker-compose:
+- Docker and docker-compose installed (see [docker.com](https://docs.docker.com/compose/install/))
+- Node.js 18+ for platform development
+- Go 1.21+ for API development
+- Python 3.11+ for AI service development
+- Anthropic API key (get one at [console.anthropic.com](https://console.anthropic.com))
 
-```bash
-docker-compose up
+#### Environment Variables
+
+Create `.env` files for each service:
+
+**Root `.env` (docker-compose secrets):**
+```
+SUPABASE_DB_PASSWORD=local_dev_password
+ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}  # from Anthropic console
 ```
 
-This starts all four services on their standard ports:
-- **Platform** (Next.js): http://localhost:3000
-- **Go API**: http://localhost:8080
-- **AI Service** (FastAPI): http://localhost:8000
-- **Supabase** (PostgreSQL): localhost:5432
+**ai-service/.env:**
+```
+ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+DATABASE_URL=postgresql://postgres:local_dev_password@supabase:5432/postgres
+```
 
-### Environment Variables
+**api/.env:**
+```
+DATABASE_URL=postgresql://postgres:local_dev_password@supabase:5432/postgres
+STRIPE_SECRET_KEY=sk_test_...  # from Stripe dashboard
+AI_SERVICE_URL=http://localhost:8000
+```
 
-Before starting the stack, ensure the following environment variables are set:
+**platform/.env.local:**
+```
+NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+NEXT_PUBLIC_API_URL=http://localhost:8080
+```
 
-**ai-service/**
-- `ANTHROPIC_API_KEY` — Your Anthropic API key (required for Claude content generation)
-- `DATABASE_URL` — PostgreSQL connection string (auto-set by docker-compose)
+#### Verifying the Stack
 
-**api/**
-- `STRIPE_SECRET_KEY` — Your Stripe secret key (required for payment processing)
-- `STRIPE_WEBHOOK_SECRET` — Stripe webhook signing secret
-- `SUPABASE_URL` — Your Supabase project URL
-- `SUPABASE_ANON_KEY` — Your Supabase anonymous key
-- `AI_SERVICE_URL` — AI service URL (auto-set to http://ai-service:8000 by docker-compose)
+Once docker-compose is running:
 
-**platform/**
-- `NEXT_PUBLIC_API_URL` — Public URL for the Go API (auto-set to http://localhost:8080 by docker-compose)
-- `NEXT_PUBLIC_SUPABASE_URL` — Supabase project URL
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase anonymous key
+```bash
+# Check API health
+curl http://localhost:8080/health
 
-Copy `.env.example` files to `.env` in each service directory and populate with your actual credentials. For local development, docker-compose sets the service-to-service URLs automatically.
+# Check AI service health
+curl http://localhost:8000/health
 
-### Manual Setup (If Not Using Docker Compose)
+# Check platform
+open http://localhost:3000
 
-If you prefer to run services individually, follow the Quick Overview section above and refer to each service's README for detailed setup steps.
+# Check database (via psql)
+psql postgresql://postgres:local_dev_password@localhost:5432/postgres
+```
 
 ## CI Pipeline
 
-### Three-Service Matrix Build
+All code changes are gated by a three-job GitHub Actions matrix that runs on every PR and push to `main`. Each job must pass before merge is permitted.
 
-Every pull request and push to `main` triggers a GitHub Actions CI pipeline that runs three parallel jobs across the entire stack:
+### Jobs
 
-1. **Node.js Job** (`platform/`)
-   - Runs: `npm ci && npm run build && npm test`
-   - Validates: Next.js platform builds and tests pass
+| Job | Command | Runtime | Purpose |
+|-----|---------|---------|----------|
+| **npm test** | `npm ci && npm test` | Node.js 18+ | Lint and test platform (Next.js, TypeScript) |
+| **go test** | `go test ./...` | Go 1.21+ | Test API (handlers, services, models) |
+| **pytest** | `pytest` | Python 3.11+ | Test AI service (FastAPI, Claude integration) |
 
-2. **Go Job** (`api/`)
-   - Runs: `go mod tidy && go test ./...`
-   - Validates: Go API tests pass and dependencies are clean
+### Required Status Checks
 
-3. **Python Job** (`ai-service/`)
-   - Runs: `pip install -r requirements.lock && pytest`
-   - Validates: AI service tests pass with pinned dependency graph
+Before a PR can merge to `main`:
 
-### Required Checks for Merge
+1. ✓ All three jobs pass (green checkmarks)
+2. ✓ At least one peer engineer approval
+3. ✓ Branch is up to date with `main`
+4. ✓ Operator review and approval (final gate)
 
-All three jobs must pass (be green) before a PR can merge to `main`:
+### Running Tests Locally
 
-- ✅ **Node.js** — platform/ build and tests
-- ✅ **Go** — api/ tests
-- ✅ **Python** — ai-service/ tests with requirements.lock
+Before pushing, run tests in your branch:
 
-Branch protection rules enforce this server-side — the "Merge" button is disabled until all checks pass.
+```bash
+# Platform
+cd platform
+npm ci
+npm test
 
-### Dependency Pinning
+# API
+cd api
+go test ./...
 
-- **ai-service/** — Uses `requirements.lock` (generated via pip-compile) to ensure deterministic Python dependency resolution in CI and production
-- **api/** — Uses `go.mod` and `go.sum` for deterministic Go dependency management
-- **platform/** — Uses `package-lock.json` for deterministic npm dependency management
+# AI Service
+cd ai-service
+pip install -r requirements.txt
+pytest
+```
 
 ## Branch Protection
 
-The `main` branch is protected with the following rules:
+All branches targeting `main` are protected by the following rules:
 
-1. **All PR Checks Must Pass**
-   - The three-job CI matrix (Node.js, Go, Python) must be green
-   - No code can merge if any job fails
+### Naming Convention
 
-2. **Pull Request Review Required**
-   - At least one peer engineer review is required before merge
-   - The operator reviews and approves before final merge
-   - No self-reviews; authors cannot approve their own work
+All feature branches must follow:
+```
+minions/<role>/<short-summary>
+```
 
-3. **No Direct Commits to Main**
-   - All work must be done on feature branches following the naming convention: `minions/<role>/<short-summary>`
-   - Examples: `minions/engineer/ci-github-actions`, `minions/engineer/ai-error-handling`
-   - Branch protection blocks direct pushes to `main` — the Git server will reject them
+Examples:
+- `minions/engineer/ci-github-actions`
+- `minions/senior_engineer/payment-callback-fix`
+- `minions/cloud_devops/docker-compose-skeleton`
 
-4. **Merge Commit Strategy**
-   - PRs are merged using the "Squash and merge" or "Create a merge commit" strategy
-   - Rebasing is allowed; force-pushing to `main` is forbidden
+**Direct commits to `main` or `master` are blocked server-side.**
 
-### Workflow for Merging
+### Merge Requirements
 
-1. Create a feature branch: `git checkout -b minions/<role>/<summary>`
-2. Make your changes and commit with clear, conventional commit messages
-3. Push your branch and open a PR targeting `main`
-4. Wait for peer review (another engineer)
-5. Address review feedback
-6. Once peer approves and CI is green, the operator reviews
-7. Operator approves and merges the PR — you do not merge your own work
+1. **Status Checks** — All CI jobs (npm test, go test, pytest) must pass
+2. **Code Review** — At least one peer engineer approval required
+3. **Up to Date** — Branch must be rebased on latest `main` before merge
+4. **No Force Push** — Rewrites are blocked to preserve audit trail
+5. **Operator Approval** — Final approval gate for all material changes
+
+### No Direct Commits to main
+
+If you attempt to push directly to `main`, the server rejects it:
+
+```bash
+# This will fail:
+git push origin main
+
+# Instead, create a branch:
+git checkout -b minions/engineer/my-feature
+git push origin minions/engineer/my-feature
+# Then open a PR
+```
+
+### Decision Records
+
+Material changes (features, bugs, dependencies, infrastructure, security, cost, team changes) require an approved Decision Record before work begins. See [CONTRIBUTING.md](CONTRIBUTING.md) for the submission process.
 
 For more details, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -176,8 +238,14 @@ See [SPRINT_N.md](SPRINT_N.md) for the current sprint plan: "Establish automated
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for branch naming, PR process, and TODO/FIXME triage framework.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for:
+- Branch naming convention and PR process
+- Code review standards and testing requirements
+- TODO/FIXME triage framework and categorization rules
+- Decision record submission for material changes
 
 ## Technical Debt
 
 All TODO and FIXME annotations are tracked in the [triage framework](docs/TRIAGE_FRAMEWORK.md). The current triage report is available at [docs/TRIAGE_REPORT.md](docs/TRIAGE_REPORT.md) (generated during Sprint N).
+
+P0 (critical) items in payment or AI generation paths are promoted to sprint bugs and prioritized above new features; see [CONTRIBUTING.md](CONTRIBUTING.md) for the triage process.
