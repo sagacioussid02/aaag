@@ -22,6 +22,14 @@ For detailed setup instructions for each service, see the service-specific READM
 
 ## Local Development
 
+### Prerequisites
+
+- Docker and docker-compose installed (see [docker.com](https://docs.docker.com/compose/install/))
+- Node.js 18+ for platform development
+- Go 1.21+ for API development
+- Python 3.11+ for AI service development
+- Anthropic API key (get one at [console.anthropic.com](https://console.anthropic.com))
+
 ### Using Docker Compose (Recommended)
 
 The fastest way to run the entire stack locally is with `docker-compose`:
@@ -73,14 +81,6 @@ npm run dev
 ```
 
 ### Local Development Detailed Setup
-
-#### Prerequisites
-
-- Docker and docker-compose installed (see [docker.com](https://docs.docker.com/compose/install/))
-- Node.js 18+ for platform development
-- Go 1.21+ for API development
-- Python 3.11+ for AI service development
-- Anthropic API key (get one at [console.anthropic.com](https://console.anthropic.com))
 
 #### Environment Variables
 
@@ -249,3 +249,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for:
 All TODO and FIXME annotations are tracked in the [triage framework](docs/TRIAGE_FRAMEWORK.md). The current triage report is available at [docs/TRIAGE_REPORT.md](docs/TRIAGE_REPORT.md) (generated during Sprint N).
 
 P0 (critical) items in payment or AI generation paths are promoted to sprint bugs and prioritized above new features; see [CONTRIBUTING.md](CONTRIBUTING.md) for the triage process.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for:
+- Branch naming convention and PR process
+- Code review standards and testing requirements
+- TODO/FIXME triage framework and categorization rules
+- Decision record submission for material changes
