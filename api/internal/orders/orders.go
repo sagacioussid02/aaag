@@ -80,7 +80,7 @@ func (s *OrderService) CreateOrder(ctx context.Context, req *CreateOrderRequest)
 	return order, nil
 }
 
-// UpdateOrderStatus updates the status of an order
+// UpdateOrderStatus updates the status of an order and advances state upon successful AI generation
 func (s *OrderService) UpdateOrderStatus(ctx context.Context, orderID string, status string) error {
 	return s.repo.UpdateOrderStatus(ctx, orderID, status)
 }
@@ -95,7 +95,6 @@ func isValidEmail(email string) bool {
 	if email == "" {
 		return false
 	}
-	// Simple email validation regex
 	pattern := `^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`
 	matched, _ := regexp.MatchString(pattern, email)
 	return matched

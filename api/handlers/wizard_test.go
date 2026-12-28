@@ -1,46 +1,75 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 )
 
-// TestGenerateWizardRouteExists validates that the /api/generate endpoint
-// is registered and responds (not 404). This is a regression guard to catch
-// silent removal of the wizard integration endpoint.
 func TestGenerateWizardRouteExists(t *testing.T) {
-	// Set Gin to test mode
 	gin.SetMode(gin.TestMode)
-
-	// Create a test router
 	router := gin.New()
-
-	// Register the GenerateWizard handler on the /api/generate route
-	// (This mirrors the registration in main.go)
 	router.POST("/api/generate", GenerateWizard)
 
-	// Create a test request
 	req, err := http.NewRequest("POST", "/api/generate", nil)
 	if err != nil {
 		t.Fatalf("Failed to create request: %v", err)
 	}
 
-	// Record the response
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
-	// Verify the route exists (not 404)
 	if w.Code == http.StatusNotFound {
 		t.Errorf("GenerateWizard route not found (404). Route may have been removed.")
 	}
+}
 
-	// The endpoint should return 200 or a client error (400, 422), not 404
-	if w.Code >= 500 {
-		t.Logf("Warning: GenerateWizard returned server error %d. Check handler implementation.", w.Code)
+func TestWizardGenerationHandoff(t *testing.T) {
+	// Mock AI service server
+	AIHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(AIGenerationResponse{
+			GeneratedContent: "Mocked generated content for test",
+			TemplateID:       "template_1",
+			UserName:         "Test User",
+		})
+	})
+
+	mockServer := httptest.NewServer(AIHandler)
+	defer mockServer.Close()
+
+	// Set AI_SERVICE_URL to mock server
+	t.Setenv("AI_SERVICE_URL", mockServer.URL)
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.POST("/api/generate", GenerateWizard)
+
+	payload := `{"template_id":"template_1","user_input":"Hello AI","user_name":"Test User"}`
+	req, err := http.NewRequest("POST", "/api/generate", strings.NewReader(payload))
+	if err != nil {
+		t.Fatalf("Failed to create request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("Expected status 200, got %d. Body: %s", w.Code, w.Body.String())
 	}
 
-	t.Logf("GenerateWizard route exists and returned status %d", w.Code)
+	var resp map[string]interface{}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp);
+		err != nil {
+		t.Fatalf("Failed to parse response JSON: %v", err)
+	}
+
+	if resp["status"] != "success" {
+		t.Errorf("Expected status success, got %v", resp["status"])
+	}
 }
