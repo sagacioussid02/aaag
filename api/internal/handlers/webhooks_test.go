@@ -22,7 +22,7 @@ func TestStripeWebhook_MissingHeader(t *testing.T) {
 	router := gin.New()
 	router.POST("/webhook", h.StripeWebhook)
 
-	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewBuffer([]byte(`{"id":"evt_test"}`hash)))
+	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewBuffer([]byte(`{"id":"evt_test"}`)))
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
@@ -37,7 +37,7 @@ func TestStripeWebhook_MissingSecret(t *testing.T) {
 	router := gin.New()
 	router.POST("/webhook", h.StripeWebhook)
 
-	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewBuffer([]byte(`{"id":"evt_test"}`hash)))
+	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewBuffer([]byte(`{"id":"evt_test"}`)))
 	req.Header.Set("Stripe-Signature", "t=123,v1=abc")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
@@ -55,7 +55,7 @@ func TestStripeWebhook_InvalidSignature(t *testing.T) {
 	router := gin.New()
 	router.POST("/webhook", h.StripeWebhook)
 
-	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewBuffer([]byte(`{"id":"evt_test"}`hash)))
+	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewBuffer([]byte(`{"id":"evt_test"}`)))
 	req.Header.Set("Stripe-Signature", "t=123,v1=invalidsig")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
