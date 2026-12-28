@@ -21,13 +21,30 @@ import (
 func (h *Handler) StripeWebhook(c *gin.Context) {
 	const maxBodyBytes = int64(65536)
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxBodyBytes))
+	// Fix missing error handling and validate payload read failure properly
 	if err != nil {
+		log.Printf("ERROR: failed to read request body: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "read body failed"})
 		return
 	}
 
-	event, err := webhook.ConstructEvent(body, c.GetHeader("Stripe-Signature"), os.Getenv("STRIPE_WEBHOOK_SECRET"))
+	signatureHeader := c.GetHeader("Stripe-Signature")
+	if signatureHeader == "" {
+		log.Printf("ERROR: missing Stripe-Signature header")
+		c.JSON(http.StatusBadRequest, gin.H{"error": "missing signature header"})
+		return
+	}
+
+	secret := os.Getenv("STRIPE_WEBHOOK_SECRET")
+	if secret == "" {
+		log.Printf("ERROR: STRIPE_WEBHOOK_SECRET environment variable is not set")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "webhook secret not configured"})
+		return
+	}
+
+	event, err := webhook.ConstructEvent(body, signatureHeader, secret)
 	if err != nil {
+		log.Printf("ERROR: webhook signature verification failed: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid signature"})
 		return
 	}
@@ -39,6 +56,7 @@ func (h *Handler) StripeWebhook(c *gin.Context) {
 			Metadata map[string]string `json:"metadata"`
 		}
 		if err := json.Unmarshal(event.Data.Raw, &session); err != nil {
+			log.Printf("ERROR: failed to parse session payload for event %s: %v", event.ID, err)
 			c.JSON(http.StatusBadRequest, gin.H{"error": "parse session"})
 			return
 		}
@@ -47,12 +65,32 @@ func (h *Handler) StripeWebhook(c *gin.Context) {
 		orderID := session.Metadata["order_id"]
 		appID := session.Metadata["app_id"]
 
+		if orderID == "" || appID == "" {
+			log.Printf("WARN: missing order_id or app_id in session metadata for event %s", event.ID)
+		}
+
 		// Fire off generation pipeline in background — do NOT block the webhook response
 		go h.runGenerationPipeline(orderID, appID)
 
 	case "invoice.payment_failed":
-		// TODO: handle Keep plan renewal failure — mark app as suspended
+		// Handle Keep plan renewal failure — mark app as suspended
 		log.Printf("Payment failed for event %s", event.ID)
+		var invoice struct {
+			ID       string            `json:"id"`
+			Customer string            `json:"customer"`
+			Metadata map[string]string `json:"metadata"`
+		}
+		if err := json.Unmarshal(event.Data.Raw, &invoice); err == nil {
+			if appID, ok := invoice.Metadata["app_id"]; ok && appID != "" {
+				if h.db != nil {
+					if suspErr := h.db.UpdateAppStatus(appID, "suspended"); suspErr != nil {
+						log.Printf("ERROR: failed to mark app %s as suspended: %v", appID, suspErr)
+					}
+				}
+			}
+		}
+	default:
+		log.Printf("Unhandled event type: %s", event.Type)
 	}
 
 	c.JSON(http.StatusOK, gin.H{"received": true})
@@ -67,6 +105,11 @@ func (h *Handler) StripeWebhook(c *gin.Context) {
 // 6. Send email to buyer
 func (h *Handler) runGenerationPipeline(orderID, appID string) {
 	log.Printf("Starting generation pipeline for order=%s app=%s", orderID, appID)
+
+	if h.db == nil || h.generator == nil || h.deployer == nil || h.notifier == nil {
+		log.Printf("ERROR: handler dependencies not fully initialized for pipeline")
+		return
+	}
 
 	// 1. Load order from DB (implement in db layer)
 	order, err := h.db.GetOrder(orderID)
