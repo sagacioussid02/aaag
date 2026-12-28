@@ -54,14 +54,14 @@ def sanitize_error_detail(error_message: str) -> str:
     """
     # Redact API keys (sk-* pattern)
     sanitized = re.sub(r'sk-[A-Za-z0-9]{20,}', '[REDACTED_API_KEY]', error_message)
-    
+
     # Redact Bearer tokens
     sanitized = re.sub(r'Bearer\s+[A-Za-z0-9._-]+', '[REDACTED_TOKEN]', sanitized)
-    
+
     # Redact common stack trace markers and file paths
     sanitized = re.sub(r'File "[^"]+", line \d+', '[REDACTED_STACK_TRACE]', sanitized)
     sanitized = re.sub(r'Traceback \(most recent call last\):', '[REDACTED_TRACEBACK]', sanitized)
-    
+
     return sanitized
 
 
@@ -69,13 +69,13 @@ def sanitize_error_detail(error_message: str) -> str:
 async def generate(request: WizardInput):
     """
     Generate personalized content using Claude.
-    
+
     Args:
         request: Validated wizard input
-    
+
     Returns:
         Generated content from Claude
-    
+
     Raises:
         HTTPException: For validation errors (422), API errors (502), timeouts (504)
     """
@@ -86,7 +86,7 @@ async def generate(request: WizardInput):
             prompt += f"\nUser name: {request.user_name}"
         if request.customization:
             prompt += f"\nCustomization: {request.customization}"
-        
+
         # Call Anthropic API
         message = client.messages.create(
             model="claude-3-5-sonnet-20241022",
@@ -95,14 +95,14 @@ async def generate(request: WizardInput):
                 {"role": "user", "content": prompt}
             ]
         )
-        
+
         # Extract and return the generated content
         return {
             "generated_content": message.content[0].text,
             "template_id": request.template_id,
             "user_name": request.user_name
         }
-    
+
     except APITimeoutError as e:
         # Timeout from Anthropic API
         sanitized_detail = sanitize_error_detail(str(e))
@@ -111,7 +111,7 @@ async def generate(request: WizardInput):
             detail=sanitized_detail,
             headers={"X-Error-Code": "ANTHROPIC_TIMEOUT"}
         )
-    
+
     except APIConnectionError as e:
         # Connection error from Anthropic API
         sanitized_detail = sanitize_error_detail(str(e))
@@ -120,7 +120,7 @@ async def generate(request: WizardInput):
             detail=sanitized_detail,
             headers={"X-Error-Code": "ANTHROPIC_CONNECTION_ERROR"}
         )
-    
+
     except APIError as e:
         # Other Anthropic API errors
         sanitized_detail = sanitize_error_detail(str(e))
@@ -129,7 +129,7 @@ async def generate(request: WizardInput):
             detail=sanitized_detail,
             headers={"X-Error-Code": "ANTHROPIC_API_ERROR"}
         )
-    
+
     except ValueError as e:
         # Validation errors (e.g., invalid customization dict)
         raise HTTPException(
@@ -137,7 +137,7 @@ async def generate(request: WizardInput):
             detail=str(e),
             headers={"X-Error-Code": "VALIDATION_ERROR"}
         )
-    
+
     except Exception as e:
         # Catch-all for unexpected errors
         sanitized_detail = sanitize_error_detail(str(e))
@@ -151,4 +151,10 @@ async def generate(request: WizardInput):
 @app.get("/health")
 async def health():
     """Health check endpoint."""
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "service": "ai-service",
+        "dependencies": {
+            "anthropic": "configured"
+        }
+    }
